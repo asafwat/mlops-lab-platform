@@ -6,6 +6,58 @@ This repo is the **infrastructure layer**. Application/exercise code (DAGs, trai
 
 ---
 
+## What's deployed — the two layers
+
+The platform splits into a **supporting infrastructure layer** (the generic
+Kubernetes/platform plumbing any app would need) and an **MLOps tooling layer**
+(the components that actually do machine-learning work). The MLOps tools sit *on
+top of* and consume the infra layer (secrets, TLS, SSO, object storage, DB).
+
+### Supporting infrastructure layer (the platform plumbing)
+
+| Tool | What it is | How it's used here |
+|---|---|---|
+| **Kind** | Kubernetes-in-Docker | The 3-node local cluster everything runs on |
+| **nginx-ingress** | Ingress controller | Single entrypoint on host 80/443; routes `*.lab.test` to services; exposes Prometheus metrics (the always-on signal for KEDA) |
+| **cert-manager + mkcert** | TLS cert lifecycle + local CA | Issues a browser-trusted cert for every `*.lab.test` host so all traffic is HTTPS |
+| **CoreDNS rewrite** | Split-horizon DNS | Pods and browsers resolve the same `*.lab.test` names (pods → ingress ClusterIP) |
+| **HashiCorp Vault** | Secrets backend | Single source of truth for every password/key/client-secret; Postgres-backed, K8s-auth |
+| **External Secrets Operator** | Vault → K8s Secret bridge | Each service's `ExternalSecret` pulls its secrets from Vault into native K8s Secrets — no secrets in git |
+| **Keycloak** | OIDC identity provider | One login for every UI (Airflow, MLflow, Grafana, JupyterHub); groups → app roles |
+| **PostgreSQL** | Shared metadata DB | Backing store for MLflow, Airflow, Keycloak, Vault, JupyterHub |
+| **MinIO** | S3-compatible object store | Artifact/model/log store for MLflow, Airflow, Feast offline, DVC |
+| **KEDA** | Event-driven autoscaler | Scale-to-zero / request-based scaling for served models (monitoring exercise) |
+
+### MLOps tooling layer (the ML workflow)
+
+| Tool | Role in the ML lifecycle | How it's used here |
+|---|---|---|
+| **JupyterHub** | Experimentation | Multi-user notebooks (SSO, per-user PVC) — where a DS explores data & prototypes |
+| **Feast** | Feature store | Serves consistent features offline (training) + online (Redis, low-latency serving) |
+| **Airflow** | Orchestration | Schedules/runs the pipelines (ETL, `feast_apply`, materialize, train) via KubernetesExecutor |
+| **MLflow** | Experiment tracking + registry | Logs params/metrics/artifacts; versions and stages models |
+| **DVC** | Data/version control | Tracks datasets/artifacts in MinIO alongside git (used from the Airflow/Jupyter images) |
+| **KServe** | Model serving | Deploys registered models as `InferenceService`s (e.g. the Feast fraud-detector) |
+| **kube-prometheus-stack + Loki** | Observability | Metrics (Prometheus/Grafana) + logs (Loki/Promtail) for the platform and served models |
+
+> **Typical flow:** explore in **JupyterHub** → define features in **Feast** →
+> orchestrate ETL/training with **Airflow** → track runs & register the model in
+> **MLflow** (artifacts in **MinIO**, versioned with **DVC**) → serve with
+> **KServe** → watch it in **Grafana/Loki**, autoscale with **KEDA**. Throughout,
+> **Vault/ESO** supply secrets, **Keycloak** gates access, and **cert-manager**
+> secures every hop.
+
+### Companion repo — `kubeflow-mlops-lab`
+
+A **separate** repo/cluster covers the same MLOps lifecycle with the
+**Kubeflow** stack instead of the best-of-breed assembly here — Kubeflow
+Pipelines (orchestration), Katib (HPO), Trainer v2 (distributed training),
+Notebooks, Model Registry, KServe, plus Dex→Keycloak identity federation. It's a
+deliberate contrast: this repo wires *individual* CNCF/MLOps tools together;
+the Kubeflow lab uses an *integrated* ML platform.
+
+---
+
 > ### ⚠️ This is a local learning lab — not a production deployment
 >
 > This platform deliberately uses **production-style patterns** (Vault + ESO for
