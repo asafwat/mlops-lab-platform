@@ -1,0 +1,58 @@
+{{- if .Values.externalSecrets.enabled }}
+# ServiceAccount ESO uses to authenticate to Vault for MLflow secrets.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: eso-mlflow-reader
+  namespace: {{ .Release.Namespace }}
+---
+# ClusterSecretStore for MLflow secrets (bound to Vault role mlflow-secrets-role).
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: {{ .Values.externalSecrets.secretStoreRef.name }}
+spec:
+  provider:
+    vault:
+      server: "http://vault.vault.svc.cluster.local:8200"
+      path: "secret"
+      version: v2
+      auth:
+        kubernetes:
+          mountPath: "kubernetes"
+          role: "mlflow-secrets-role"
+          serviceAccountRef:
+            name: eso-mlflow-reader
+            namespace: {{ .Release.Namespace }}
+---
+# oauth2-proxy needs client-id + client-secret + cookie-secret in ONE Secret.
+# client-id is non-sensitive (templated static); the two secrets come from Vault.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: oauth2-proxy-mlflow-secrets
+  namespace: {{ .Release.Namespace }}
+spec:
+  refreshInterval: {{ .Values.externalSecrets.refreshInterval }}
+  secretStoreRef:
+    name: {{ .Values.externalSecrets.secretStoreRef.name }}
+    kind: {{ .Values.externalSecrets.secretStoreRef.kind }}
+  target:
+    name: oauth2-proxy-mlflow-secrets
+    creationPolicy: Owner
+    template:
+      engineVersion: v2
+      data:
+        client-id:     "mlflow"
+        client-secret: "{{ `{{ .clientSecret }}` }}"
+        cookie-secret: "{{ `{{ .cookieSecret }}` }}"
+  data:
+    - secretKey: clientSecret
+      remoteRef:
+        key: {{ .Values.externalSecrets.vaultPathPrefix }}/oidc-client-secret
+        property: value
+    - secretKey: cookieSecret
+      remoteRef:
+        key: {{ .Values.externalSecrets.vaultPathPrefix }}/oauth2-proxy-cookie-secret
+        property: value
+{{- end }}

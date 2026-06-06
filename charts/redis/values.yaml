@@ -1,0 +1,63 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Redis wrapper — values
+# ─────────────────────────────────────────────────────────────────────────────
+# Top-level keys configure THIS wrapper's ESO templates (SA + ClusterSecretStore
+# + ExternalSecret that materializes the Redis auth secret from Vault).
+#
+# `redis:` flows down to the bitnami/redis subchart.
+#
+# Build deps + install:
+#   helm dependency build charts/redis
+#   helm install redis charts/redis -n feast --create-namespace --timeout 5m
+
+# ── Wrapper: ESO config ──────────────────────────────────────────────────────
+externalSecrets:
+  enabled: true
+  secretStoreRef:
+    name: vault-backend-redis
+    kind: ClusterSecretStore
+  refreshInterval: "1h"
+  vaultPathPrefix: "redis"
+
+# ── bitnami/redis subchart ───────────────────────────────────────────────────
+redis:
+  # Bitnami's hardened registry requires a subscription for fresh images;
+  # we use the bitnamilegacy/ mirror (same Docker Hub gotcha we hit with MinIO
+  # and Keycloak). The chart blocks "non-blessed" images by default; enable.
+  global:
+    security:
+      allowInsecureImages: true
+  image:
+    registry: docker.io
+    repository: bitnamilegacy/redis
+    tag: "7.4"
+
+  # Single-master, no replication — lab scale.
+  architecture: standalone
+
+  # Auth password comes from the K8s Secret ESO creates from Vault (redis-auth).
+  # No plaintext password in this values file.
+  auth:
+    enabled: true
+    existingSecret: redis-auth
+    existingSecretPasswordKey: password
+
+  master:
+    persistence:
+      enabled: true
+      size: 2Gi
+      storageClass: local-path
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        memory: 256Mi
+
+  # No replicas (architecture: standalone).
+  replica:
+    replicaCount: 0
+
+  # Prometheus metrics off for now (could enable later for Grafana).
+  metrics:
+    enabled: false

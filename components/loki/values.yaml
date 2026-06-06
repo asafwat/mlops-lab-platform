@@ -1,0 +1,65 @@
+# Loki — log aggregation, SingleBinary mode (one pod, filesystem storage).
+#
+# The grafana/loki chart defaults to SimpleScalable (read/write/backend +
+# memcached caches + a gateway) — far too heavy for the lab. We collapse it to
+# a single binary on a local-path PVC and disable every optional component.
+#
+# Plain component (no secrets → no ESO). Promtail ships logs here; Grafana
+# queries it via the Loki datasource (components/loki/grafana-datasource.yaml).
+#
+# Install:
+#   helm install loki grafana/loki --version 7.0.0 -n monitoring \
+#     -f components/loki/values.yaml --timeout 5m
+
+loki:
+  auth_enabled: false
+  commonConfig:
+    replication_factor: 1
+  storage:
+    type: filesystem
+  # Loki 3.x requires an explicit schema (tsdb / v13).
+  schemaConfig:
+    configs:
+      - from: "2024-04-01"
+        store: tsdb
+        object_store: filesystem
+        schema: v13
+        index:
+          prefix: index_
+          period: 24h
+  limits_config:
+    retention_period: 72h
+
+deploymentMode: SingleBinary
+singleBinary:
+  replicas: 1
+  persistence:
+    enabled: true
+    size: 5Gi
+    storageClass: local-path
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+
+# Zero out the SimpleScalable components (we run SingleBinary only).
+backend:
+  replicas: 0
+read:
+  replicas: 0
+write:
+  replicas: 0
+
+# Disable everything optional/heavy for a lab.
+chunksCache:
+  enabled: false
+resultsCache:
+  enabled: false
+lokiCanary:
+  enabled: false
+test:
+  enabled: false
+gateway:
+  enabled: false

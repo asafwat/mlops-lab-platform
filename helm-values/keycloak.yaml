@@ -1,0 +1,73 @@
+# Keycloak (Bitnami chart) — production-ish mode with external PostgreSQL.
+# Admin credentials and DB password sourced from K8s Secrets that ESO
+# creates from Vault. No plaintext credentials in this file.
+
+# ── Image: Bitnami moved bitnami/* images off Docker Hub; use bitnamilegacy/* ─
+image:
+  registry: docker.io
+  repository: bitnamilegacy/keycloak
+  pullPolicy: IfNotPresent
+
+# Override the realm-import / config CLI image (same Bitnami → legacy move)
+keycloakConfigCli:
+  image:
+    registry: docker.io
+    repository: bitnamilegacy/keycloak-config-cli
+    pullPolicy: IfNotPresent
+
+# ── Admin user (password from K8s Secret synced from Vault) ──────────────────
+auth:
+  adminUser: "admin"
+  existingSecret: "keycloak-admin-secret"
+  passwordSecretKey: "admin-password"
+
+# ── External PostgreSQL (the chart's bundled Postgres is disabled) ───────────
+postgresql:
+  enabled: false
+
+externalDatabase:
+  host: "postgresql.mlops.svc.cluster.local"
+  port: 5432
+  user: "keycloak"
+  database: "keycloak"
+  existingSecret: "keycloak-db-secret"
+  existingSecretPasswordKey: "db-password"
+
+# ── Production-like mode (cache, hostname, HTTP only — TLS via ingress later) ─
+production: false      # set true once we add an ingress + TLS in front
+proxy: edge            # trust X-Forwarded-* headers (good default behind proxy)
+
+# ── Hostname configuration (Keycloak 26+ hostname v2) ───────────────────────
+# Browsers hit Keycloak via port-forwarded localhost:8081, but Airflow pods
+# inside the cluster need to reach it via the K8s service DNS.
+#
+#   KC_HOSTNAME              → the URL Keycloak advertises (for redirect URIs)
+#   KC_HOSTNAME_STRICT=false → allow requests from other hostnames (in-cluster)
+#   KC_HTTP_ENABLED=true     → no TLS in the lab; ingress + cert-manager later
+extraEnvVars:
+  - name: KC_HOSTNAME
+    value: "https://keycloak.lab.test"
+  - name: KC_HOSTNAME_STRICT
+    value: "false"
+  - name: KC_HOSTNAME_STRICT_BACKCHANNEL
+    value: "false"
+  - name: KC_HTTP_ENABLED
+    value: "true"
+
+# ── Resources — Java app, needs reasonable headroom ─────────────────────────
+resources:
+  requests:
+    memory: 512Mi
+    cpu: 250m
+  limits:
+    memory: 1Gi
+    cpu: 1000m
+
+# ── Service: ClusterIP only — access via kubectl port-forward ───────────────
+service:
+  type: ClusterIP
+  ports:
+    http: 80
+
+# Single replica — lab only. Production uses 2+ with HA cache config.
+replicaCount: 1

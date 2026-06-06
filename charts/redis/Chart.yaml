@@ -1,0 +1,14 @@
+apiVersion: v2
+name: redis
+description: >-
+  Wrapper chart for Bitnami Redis with ESO-sourced password from Vault.
+  Single-master (no replicas, no sentinel) — lab-scale. Online store for Feast
+  (Round 2 of the feature-store exercise).
+type: application
+version: 0.1.0
+appVersion: "7.4"
+
+dependencies:
+  - name: redis
+    version: "19.6.4"
+    repository: "https://charts.bitnami.com/bitnami"

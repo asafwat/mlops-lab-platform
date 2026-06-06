@@ -1,0 +1,33 @@
+# nginx-ingress controller for Kind.
+# Lands on the control-plane node (where Kind maps host ports 80/443 via
+# extraPortMappings in kind/cluster.yaml) and binds those ports via hostPort.
+#
+# Install:
+#   helm install ingress-nginx ingress-nginx/ingress-nginx \
+#     --namespace ingress-nginx --create-namespace \
+#     -f bootstrap/ingress-nginx-values.yaml --timeout 3m
+#
+# Prereq: label the control-plane node first:
+#   kubectl label node mlops-control-plane ingress-ready=true --overwrite
+
+controller:
+  nodeSelector:
+    ingress-ready: "true"
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+  hostPort:
+    enabled: true
+  service:
+    type: NodePort
+  publishService:
+    enabled: false
+  watchIngressWithoutClass: true
+  # Expose Prometheus metrics (per-ingress request counts/latency). Needed as the
+  # always-on signal for KEDA scale-to-zero of the fraud-detector, and unlocks
+  # ingress-level error-rate. ServiceMonitor is picked up by kube-prometheus-stack.
+  metrics:
+    enabled: true
+    serviceMonitor:
+      enabled: true

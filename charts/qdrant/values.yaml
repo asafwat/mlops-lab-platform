@@ -1,0 +1,48 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Qdrant wrapper chart values
+# ─────────────────────────────────────────────────────────────────────────────
+# Used by exercises/llmops-rag-sample/ — vector store for RAG retrieval.
+# Single-node, no clustering, no auth (lab-scale; in prod you'd enable an
+# API key via `qdrant.apiKey` from a K8s Secret).
+
+# ── Qdrant subchart config ──────────────────────────────────────────────────
+qdrant:
+  replicaCount: 1
+
+  # No auth for the lab. Production: set an API key here and have the RAG
+  # service read it from a Secret via env var.
+  apiKey: ""
+  readOnlyApiKey: ""
+
+  # Storage for embeddings. The lab corpus (~30 README files, chunked) fits
+  # in well under 100MB but Qdrant likes some headroom for indices.
+  persistence:
+    enabled: true
+    storageClassName: local-path
+    accessModes: ["ReadWriteOnce"]
+    size: 2Gi
+
+  # CPU lab — keep it modest.
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+
+  # Note: do NOT override `service.ports` here. The Qdrant subchart propagates
+  # `service.ports` into the Pod's container ports as well, and supplying
+  # http=6333 / grpc=6334 explicitly causes:
+  #   spec.containers[0].ports[2].name: Duplicate value: "http"
+  # The subchart's defaults already expose http=6333 + grpc=6334 with the
+  # right names.
+
+# ── Wrapper-chart Ingress (Qdrant dashboard at qdrant.lab.test) ─────────────
+ingress:
+  enabled: true
+  host: qdrant.lab.test
+  className: nginx
+  annotations:
+    cert-manager.io/cluster-issuer: mkcert-ca-issuer
+  tls:
+    secretName: qdrant-lab-test-tls

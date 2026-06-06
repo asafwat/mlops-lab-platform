@@ -1,0 +1,175 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# JupyterHub wrapper values
+# ─────────────────────────────────────────────────────────────────────────────
+# Top-level keys configure THIS wrapper's ESO templates.
+# `jupyterhub:` → the Z2JH subchart.
+#
+# Build deps + install:
+#   helm dependency build charts/jupyterhub
+#   helm upgrade --install jupyterhub charts/jupyterhub -n jupyterhub --create-namespace --timeout 10m
+
+# ── Wrapper: ESO config ──────────────────────────────────────────────────────
+externalSecrets:
+  enabled: true
+  secretStoreRef:
+    name: vault-backend-jupyterhub
+    kind: ClusterSecretStore
+  refreshInterval: "1h"
+  vaultPathPrefix: "jupyterhub"
+
+# ── Z2JH subchart ────────────────────────────────────────────────────────────
+jupyterhub:
+
+  # ── Hub ────────────────────────────────────────────────────────────────────
+  hub:
+    config:
+      JupyterHub:
+        authenticator_class: generic-oauth
+        admin_access: true
+      GenericOAuthenticator:
+        client_id: jupyterhub
+        # client_secret is set in extraConfig (read from env from ESO secret).
+        # Split-horizon URLs — same trick as Airflow/MLflow/Grafana:
+        #   * authorize_url uses the public HTTPS host (browser trusts mkcert CA).
+        #   * token_url + userdata_url use the in-cluster HTTP svc (pod doesn't
+        #     trust the mkcert CA, so HTTPS server-to-server would fail).
+        authorize_url: "https://keycloak.lab.test/realms/mlops-lab/protocol/openid-connect/auth"
+        token_url: "http://keycloak.keycloak.svc.cluster.local/realms/mlops-lab/protocol/openid-connect/token"
+        userdata_url: "http://keycloak.keycloak.svc.cluster.local/realms/mlops-lab/protocol/openid-connect/userinfo"
+        oauth_callback_url: "https://jupyter.lab.test/hub/oauth_callback"
+        scope:
+          - openid
+          - profile
+          - email
+        username_claim: preferred_username
+        claim_groups_key: groups
+        allowed_groups:
+          - mlops-admins
+          - mlops-engineers
+          - mlops-viewers
+        admin_groups:
+          - mlops-admins
+        # Required when admin_groups / allowed_groups are set in oauthenticator 17.x.
+        # Without these explicit values, the `manage_roles` trait's default factory
+        # crashes during Hub startup (init_role_creation fails).
+        manage_groups: true
+        manage_roles: true
+
+    db:
+      type: postgres
+      # The full db_url with password is set in extraConfig below — Z2JH doesn't
+      # have a structured "DB password from secret" field, so we inject the
+      # password via env (from ESO secret) and build the URL in Python config.
+
+    extraEnv:
+      OAUTH_CLIENT_SECRET:
+        valueFrom:
+          secretKeyRef:
+            name: jupyterhub-oidc-client-secret
+            key: client-secret
+      JUPYTERHUB_DB_PASSWORD:
+        valueFrom:
+          secretKeyRef:
+            name: jupyterhub-db-creds
+            key: password
+
+    extraConfig:
+      00-db-url: |
+        import os
+        pw = os.environ["JUPYTERHUB_DB_PASSWORD"]
+        c.JupyterHub.db_url = (
+            f"postgresql+psycopg2://jupyterhub:{pw}"
+            "@postgresql.mlops.svc.cluster.local:5432/jupyterhub"
+        )
+      01-oauth-secret: |
+        import os
+        c.GenericOAuthenticator.client_secret = os.environ["OAUTH_CLIENT_SECRET"]
+
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        memory: 512Mi
+
+  # ── Proxy (configurable-http-proxy) ──────────────────────────────────────────
+  proxy:
+    chp:
+      resources:
+        requests:
+          cpu: 50m
+          memory: 128Mi
+        limits:
+          memory: 256Mi
+
+  # ── Single-user notebook pods (spawned per logged-in user) ───────────────────
+  singleuser:
+    image:
+      name: jupyter-mlops
+      tag: "0.1"
+      pullPolicy: IfNotPresent
+    defaultUrl: "/lab"   # land in JupyterLab, not classic notebook
+    storage:
+      type: dynamic
+      capacity: 1Gi
+      dynamic:
+        storageClass: local-path
+        pvcNameTemplate: "claim-{username}"
+        volumeNameTemplate: "volume-{username}"
+    cpu:
+      limit: 1
+      guarantee: 0.2
+    memory:
+      limit: 2G
+      guarantee: 512M
+    startTimeout: 600   # first spawn pulls + warms; be generous
+    # Lab toolkit env — preset so the notebooks can hit MLflow + MinIO in-cluster
+    # without any setup. AWS_* creds come from the ESO-managed `jupyterhub-minio-creds`
+    # secret (sourced from Vault at secret/jupyterhub/minio). No plaintext creds in Git.
+    extraEnv:
+      MLFLOW_TRACKING_URI: "http://mlflow.mlops.svc.cluster.local:5000"
+      MLFLOW_S3_ENDPOINT_URL: "http://minio.mlops.svc.cluster.local:9000"
+      AWS_DEFAULT_REGION: "us-east-1"
+      MLFLOW_S3_IGNORE_TLS: "true"
+      AWS_ACCESS_KEY_ID:
+        valueFrom:
+          secretKeyRef:
+            name: jupyterhub-minio-creds
+            key: access-key
+      AWS_SECRET_ACCESS_KEY:
+        valueFrom:
+          secretKeyRef:
+            name: jupyterhub-minio-creds
+            key: secret-key
+
+  # ── Ingress ──────────────────────────────────────────────────────────────────
+  ingress:
+    enabled: true
+    ingressClassName: nginx
+    annotations:
+      cert-manager.io/cluster-issuer: mkcert-ca-issuer
+    hosts:
+      - jupyter.lab.test
+    tls:
+      - secretName: jupyter-lab-test-tls
+        hosts:
+          - jupyter.lab.test
+
+  # ── Idle culling — reclaim PVCs of inactive users ────────────────────────────
+  cull:
+    enabled: true
+    timeout: 3600        # idle for 1h → cull
+    every: 600           # check every 10min
+    maxAge: 0            # no hard max-age
+
+  # ── Image puller — disable, we kind-load the image manually ──────────────────
+  prePuller:
+    hook:
+      enabled: false
+    continuous:
+      enabled: false
+
+  # ── User scheduler — disable, single-node Kind scheduling is trivial ─────────
+  scheduling:
+    userScheduler:
+      enabled: false

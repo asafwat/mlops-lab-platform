@@ -1,0 +1,41 @@
+auth:
+  postgresPassword: "mlops-lab-123"
+  username: "mlops"
+  password: "mlops-lab-123"
+  database: "mlflow"          # primary database, chart creates this automatically
+
+primary:
+  initdb:
+    scripts:
+      # Runs once on first init (as the postgres superuser). Creates every
+      # database + user the platform needs, so no manual psql steps later.
+      init-dbs.sql: |
+        -- mlflow DB is auto-created via auth.database; airflow added here.
+        CREATE DATABASE airflow;
+        GRANT ALL PRIVILEGES ON DATABASE airflow TO mlops;
+        GRANT ALL PRIVILEGES ON DATABASE mlflow TO mlops;
+
+        -- Vault: dedicated user + database (storage backend)
+        CREATE USER vault WITH PASSWORD 'vault-lab-pass';
+        CREATE DATABASE vault OWNER vault;
+
+        -- Keycloak: dedicated user + database
+        CREATE USER keycloak WITH PASSWORD 'keycloak-lab-pass';
+        CREATE DATABASE keycloak OWNER keycloak;
+
+        -- JupyterHub: dedicated user + database (Hub session/state backend)
+        CREATE USER jupyterhub WITH PASSWORD 'jupyterhub-lab-pass';
+        CREATE DATABASE jupyterhub OWNER jupyterhub;
+
+  persistence:
+    enabled: true
+    size: 5Gi
+    storageClass: local-path
+
+  resources:
+    requests:
+      memory: 256Mi
+      cpu: 250m
+    limits:
+      memory: 512Mi
+      cpu: 500m

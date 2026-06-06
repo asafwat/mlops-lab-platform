@@ -1,0 +1,19 @@
+# Promtail — log shipper (DaemonSet). Tails every pod's logs on each node via
+# Kubernetes service discovery and pushes them to Loki. Default scrape config
+# (all pods, with namespace/pod/container labels) is fine; we only override the
+# Loki push endpoint and trim resources.
+#
+# Install:
+#   helm install promtail grafana/promtail --version 6.17.1 -n monitoring \
+#     -f components/promtail/values.yaml --timeout 5m
+
+config:
+  clients:
+    - url: http://loki.monitoring.svc.cluster.local:3100/loki/api/v1/push
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 128Mi

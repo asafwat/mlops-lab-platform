@@ -1,0 +1,6 @@
+dependencies:
+- name: keycloak
+  repository: https://charts.bitnami.com/bitnami
+  version: 25.2.0
+digest: sha256:96b72f9160fe9bce23de4ba06c8d6ddeb5e328d1f9f043c1dd18f3bd5563953c
+generated: "2026-05-27T12:37:58.8652996+03:00"

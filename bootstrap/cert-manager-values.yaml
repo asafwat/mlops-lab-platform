@@ -1,0 +1,8 @@
+# cert-manager — issues TLS certs for all *.lab.test ingresses from the mkcert CA.
+#
+# Install:
+#   helm install cert-manager jetstack/cert-manager \
+#     --namespace cert-manager --create-namespace \
+#     -f bootstrap/cert-manager-values.yaml --timeout 3m
+
+installCRDs: true

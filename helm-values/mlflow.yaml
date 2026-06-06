@@ -1,0 +1,49 @@
+backendStore:
+  databaseMigration: true
+  databaseConnectionCheck: true
+  postgres:
+    enabled: true
+    host: "postgresql.mlops.svc.cluster.local"
+    port: 5432
+    database: "mlflow"
+    user: "mlops"
+    password: "mlops-lab-123"
+
+artifactRoot:
+  proxiedArtifactStorage: true
+  s3:
+    enabled: true
+    bucket: "mlflow-artifacts"
+    awsAccessKeyId: "mlops-admin"
+    awsSecretAccessKey: "mlops-minio-123"
+
+# Disable chart's auto-injection of --gunicorn-opts so MLflow uses its default
+# uvicorn server. Security middleware flags (--allowed-hosts etc.) only work
+# with uvicorn — they error out if --gunicorn-opts is also passed.
+log:
+  enabled: false
+
+# CLI flags passed to `mlflow server`
+# Chart auto-converts camelCase keys to kebab-case CLI args:
+#   allowedHosts → --allowed-hosts
+#   corsAllowedOrigins → --cors-allowed-origins
+extraArgs:
+  allowedHosts: "*"
+  corsAllowedOrigins: "*"
+
+extraEnvVars:
+  MLFLOW_S3_ENDPOINT_URL: "http://minio.mlops.svc.cluster.local:9000"
+  AWS_DEFAULT_REGION: "us-east-1"
+  MLFLOW_S3_IGNORE_TLS: "true"
+
+service:
+  type: ClusterIP
+  port: 5000
+
+resources:
+  requests:
+    memory: 512Mi
+    cpu: 250m
+  limits:
+    memory: 1Gi
+    cpu: 1000m

@@ -1,0 +1,85 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Keycloak wrapper values
+# ─────────────────────────────────────────────────────────────────────────────
+# Top-level keys configure THIS wrapper's ExternalSecret templates.
+# Anything under `keycloak:` flows to the Bitnami keycloak subchart.
+
+# ── Wrapper: ESO config ──────────────────────────────────────────────────────
+externalSecrets:
+  enabled: true
+  secretStoreRef:
+    name: vault-backend-keycloak
+    kind: ClusterSecretStore
+  refreshInterval: "1h"
+  vaultPathPrefix: "keycloak"
+
+secretNames:
+  admin: "keycloak-admin-secret"
+  db: "keycloak-db-secret"
+
+# ── Bitnami keycloak subchart ────────────────────────────────────────────────
+keycloak:
+  image:
+    registry: docker.io
+    repository: bitnamilegacy/keycloak
+    pullPolicy: IfNotPresent
+
+  keycloakConfigCli:
+    image:
+      registry: docker.io
+      repository: bitnamilegacy/keycloak-config-cli
+      pullPolicy: IfNotPresent
+
+  auth:
+    adminUser: "admin"
+    existingSecret: "keycloak-admin-secret"
+    passwordSecretKey: "admin-password"
+
+  postgresql:
+    enabled: false
+  externalDatabase:
+    host: "postgresql.mlops.svc.cluster.local"
+    port: 5432
+    user: "keycloak"
+    database: "keycloak"
+    existingSecret: "keycloak-db-secret"
+    existingSecretPasswordKey: "db-password"
+
+  production: false
+  proxy: edge
+
+  # Hostname v2 — advertises the public URL while accepting in-cluster traffic
+  extraEnvVars:
+    - name: KC_HOSTNAME
+      value: "https://keycloak.lab.test"
+    - name: KC_HOSTNAME_STRICT
+      value: "false"
+    - name: KC_HOSTNAME_STRICT_BACKCHANNEL
+      value: "false"
+    - name: KC_HTTP_ENABLED
+      value: "true"
+
+  resources:
+    requests: { memory: 512Mi, cpu: 250m }
+    limits:   { memory: 1Gi,   cpu: 1000m }
+
+  service:
+    type: ClusterIP
+    ports:
+      http: 80
+
+  replicaCount: 1
+
+  # ── Native ingress (https://keycloak.lab.test) ─────────────────────────────
+  ingress:
+    enabled: true
+    ingressClassName: nginx
+    hostname: keycloak.lab.test
+    annotations:
+      cert-manager.io/cluster-issuer: mkcert-ca-issuer
+      # JWT-bearing responses exceed nginx default 4k header buffer
+      nginx.ingress.kubernetes.io/proxy-buffer-size: "16k"
+    tls: true
+    extraTls:
+      - hosts: [ keycloak.lab.test ]
+        secretName: keycloak-lab-test-tls

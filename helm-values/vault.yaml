@@ -1,0 +1,63 @@
+# HashiCorp Vault — standalone with PostgreSQL storage backend.
+#
+# Persists all data (auth methods, policies, roles, secrets) in our existing
+# PostgreSQL instance (separate `vault` database, dedicated `vault` user).
+#
+# Comes up SEALED after every restart — manual unseal required.
+# Production uses cloud KMS auto-unseal; out of scope for the lab.
+#
+# Install:
+#   helm install vault hashicorp/vault \
+#     --namespace vault \
+#     -f mlops-lab-platform\helm-values\vault.yaml \
+#     -f C:\mlops-lab\vault-secrets.values.yaml \
+#     --timeout 5m
+
+server:
+  dev:
+    enabled: false
+
+  standalone:
+    enabled: true
+    # {{ .Values.postgresPassword }} comes from the gitignored vault-secrets.values.yaml
+    # The chart's ConfigMap template uses `tpl` so Helm substitutes it at install time.
+    config: |
+      ui = true
+
+      listener "tcp" {
+        tls_disable = 1
+        address     = "[::]:8200"
+        cluster_address = "[::]:8201"
+      }
+
+      storage "postgresql" {
+        connection_url = "postgres://vault:{{ .Values.postgresPassword }}@postgresql.mlops.svc.cluster.local:5432/vault?sslmode=disable"
+        ha_enabled     = "false"
+        table          = "vault_kv_store"
+      }
+
+  service:
+    enabled: true
+    type: ClusterIP
+
+  # No dataStorage — Vault stores everything in Postgres
+  dataStorage:
+    enabled: false
+
+  resources:
+    requests:
+      memory: 128Mi
+      cpu: 100m
+    limits:
+      memory: 256Mi
+      cpu: 500m
+
+ui:
+  enabled: true
+  serviceType: ClusterIP
+
+injector:
+  enabled: false
+
+csi:
+  enabled: false

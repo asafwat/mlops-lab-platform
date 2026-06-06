@@ -1,0 +1,16 @@
+apiVersion: v2
+name: jupyterhub
+description: >-
+  Wrapper chart for Zero to JupyterHub (Z2JH) — multi-user JupyterLab on
+  Kubernetes with Keycloak OIDC SSO, per-user PVCs on local-path, PostgreSQL
+  hub backend, and ESO-sourced secrets from Vault. The single-user notebook
+  image (jupyter-mlops) is custom and bundles the lab toolkit (mlflow, boto3,
+  dvc, s3fs) on top of jupyter/scipy-notebook.
+type: application
+version: 0.1.0
+appVersion: "5.4.3"
+
+dependencies:
+  - name: jupyterhub
+    version: "4.3.2"
+    repository: "https://hub.jupyter.org/helm-chart/"

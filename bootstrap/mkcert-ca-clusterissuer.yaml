@@ -1,0 +1,21 @@
+# cert-manager ClusterIssuer backed by the mkcert root CA.
+# Every Ingress with annotation cert-manager.io/cluster-issuer: mkcert-ca-issuer
+# gets a cert signed by this CA — trusted by your browser because `mkcert -install`
+# put the CA in the OS trust store.
+#
+# Prereq: create the CA secret from mkcert's root CA first:
+#   kubectl create secret tls mkcert-ca-secret \
+#     --cert="$(mkcert -CAROOT)/rootCA.pem" \
+#     --key="$(mkcert -CAROOT)/rootCA-key.pem" \
+#     --namespace cert-manager
+#
+# Then:
+#   kubectl apply -f bootstrap/mkcert-ca-clusterissuer.yaml
+
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: mkcert-ca-issuer
+spec:
+  ca:
+    secretName: mkcert-ca-secret

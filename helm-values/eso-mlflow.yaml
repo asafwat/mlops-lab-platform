@@ -1,0 +1,55 @@
+# ESO bridge for MLflow / oauth2-proxy secrets.
+# Same per-service isolation pattern as Keycloak: dedicated SA + role.
+
+# ── ClusterSecretStore — MLflow's own ──────────────────────────────────────
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: vault-backend-mlflow
+spec:
+  provider:
+    vault:
+      server: "http://vault.vault.svc.cluster.local:8200"
+      path: "secret"
+      version: v2
+      auth:
+        kubernetes:
+          mountPath: "kubernetes"
+          role: "mlflow-secrets-role"
+          serviceAccountRef:
+            name: eso-mlflow-reader
+            namespace: mlops
+---
+# ── oauth2-proxy needs BOTH the OIDC client secret AND a cookie secret ─────
+# Both end up in a SINGLE K8s Secret because the oauth2-proxy chart expects
+# them together. The ExternalSecret merges 2 Vault keys into 1 K8s Secret.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: oauth2-proxy-mlflow-secrets
+  namespace: mlops
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: vault-backend-mlflow
+    kind: ClusterSecretStore
+  target:
+    name: oauth2-proxy-mlflow-secrets
+    creationPolicy: Owner
+    template:
+      engineVersion: v2
+      data:
+        # Chart expects all three keys in the existingSecret. client-id is
+        # not sensitive but needs to live alongside the secrets.
+        client-id:     "mlflow"
+        client-secret: "{{ .clientSecret }}"
+        cookie-secret: "{{ .cookieSecret }}"
+  data:
+    - secretKey: clientSecret
+      remoteRef:
+        key: mlflow/oidc-client-secret
+        property: value
+    - secretKey: cookieSecret
+      remoteRef:
+        key: mlflow/oauth2-proxy-cookie-secret
+        property: value

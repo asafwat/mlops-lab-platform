@@ -1,0 +1,34 @@
+mode: standalone
+replicas: 1
+
+rootUser: "mlops-admin"
+rootPassword: "mlops-minio-123"
+
+buckets:
+  - name: mlflow-artifacts
+    policy: none
+    purge: false
+  - name: dvc-store
+    policy: none
+    purge: false
+
+persistence:
+  enabled: true
+  size: 10Gi
+  storageClass: local-path
+
+resources:
+  requests:
+    memory: 256Mi
+    cpu: 250m
+  limits:
+    memory: 512Mi
+    cpu: 500m
+
+service:
+  type: ClusterIP
+  port: 9000
+
+consoleService:
+  type: ClusterIP
+  port: 9001

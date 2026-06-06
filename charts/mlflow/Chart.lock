@@ -1,0 +1,9 @@
+dependencies:
+- name: mlflow
+  repository: https://community-charts.github.io/helm-charts
+  version: 1.8.1
+- name: oauth2-proxy
+  repository: https://oauth2-proxy.github.io/manifests
+  version: 10.6.0
+digest: sha256:b03a7d8f6810df13388091314ab654d878cc333a563782696ab1caa75ed30e2d
+generated: "2026-05-27T12:38:37.5020851+03:00"

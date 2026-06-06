@@ -1,0 +1,43 @@
+{{- if .Values.airflowAccess.enabled }}
+# ─────────────────────────────────────────────────────────────────────────────
+# Cross-namespace RBAC: grants the Airflow worker ServiceAccount permission
+# to create / monitor / delete Pods (and read their logs) in the `feast`
+# namespace. Required for the feast_apply + feast_feature_pipeline DAGs
+# (KubernetesPodOperator) to spawn task pods here.
+#
+# The feast chart owns this grant — it expresses "feast exposes itself for
+# orchestration by Airflow," scoped to just the pod operations Airflow needs.
+# ─────────────────────────────────────────────────────────────────────────────
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: airflow-pod-launcher
+  labels:
+    {{- include "feast.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "pods/log"]
+    verbs: ["get", "list", "watch", "create", "delete", "patch"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create"]
+  # Events for debugging failed task pods.
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: airflow-pod-launcher
+  labels:
+    {{- include "feast.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Values.airflowAccess.serviceAccountName }}
+    namespace: {{ .Values.airflowAccess.namespace }}
+roleRef:
+  kind: Role
+  name: airflow-pod-launcher
+  apiGroup: rbac.authorization.k8s.io
+{{- end }}

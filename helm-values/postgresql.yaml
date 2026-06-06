@@ -1,0 +1,26 @@
+auth:
+  postgresPassword: "mlops-lab-123"
+  username: "mlops"
+  password: "mlops-lab-123"
+  database: "mlflow"          # primary database, chart creates this automatically
+
+primary:
+  initdb:
+    scripts:
+      init-dbs.sql: |
+        CREATE DATABASE airflow;
+        GRANT ALL PRIVILEGES ON DATABASE airflow TO mlops;
+        GRANT ALL PRIVILEGES ON DATABASE mlflow TO mlops;
+
+  persistence:
+    enabled: true
+    size: 5Gi
+    storageClass: local-path
+
+  resources:
+    requests:
+      memory: 256Mi
+      cpu: 250m
+    limits:
+      memory: 512Mi
+      cpu: 500m

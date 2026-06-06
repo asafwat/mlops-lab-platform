@@ -1,0 +1,107 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "feast.fullname" . }}
+  labels:
+    {{- include "feast.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "feast.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "feast.selectorLabels" . | nindent 8 }}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: feature-repo
+          emptyDir: {}
+      containers:
+        # ── Sidecar: keeps /git/<linkName> in sync with the feast-feature-repo
+        # Git repo. Pulls every `period` seconds (continuous). On first sync
+        # creates the symlink /git/<linkName> → the cloned worktree; the main
+        # container's wrapper waits for this symlink before exec'ing feast.
+        - name: git-sync
+          image: {{ .Values.gitSync.image | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsUser: {{ .Values.gitSync.runAsUser }}
+            capabilities:
+              drop: ["ALL"]
+          args:
+            - --repo={{ .Values.gitSync.repo }}
+            - --ref={{ .Values.gitSync.branch }}
+            - --depth={{ .Values.gitSync.depth }}
+            - --root=/git
+            - --link={{ .Values.gitSync.linkName }}
+            - --period={{ .Values.gitSync.period }}
+            - --verbose=2
+          volumeMounts:
+            - name: feature-repo
+              mountPath: /git
+          resources:
+            {{- toYaml .Values.gitSync.resources | nindent 12 }}
+        # ── Main: Feast Feature Server (`feast serve`). The wrapper waits for
+        # the gitSync sidecar to populate /git/<linkName> before exec'ing feast
+        # — otherwise feast would crash on missing feature_store.yaml during
+        # the race window before the first sync completes.
+        - name: feast-server
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          command: ["sh", "-c"]
+          args:
+            - |
+              until [ -f /git/{{ .Values.gitSync.linkName }}/feature_store.yaml ]; do
+                echo "[wrapper] waiting for gitSync to populate /git/{{ .Values.gitSync.linkName }}/..."
+                sleep 2
+              done
+              cd /git/{{ .Values.gitSync.linkName }}
+              echo "[wrapper] starting feast serve from $(pwd)"
+              exec feast serve --host 0.0.0.0 --port 6566
+          ports:
+            - name: http
+              containerPort: 6566
+              protocol: TCP
+          env:
+            {{- include "feast.env" . | nindent 12 }}
+          volumeMounts:
+            - name: feature-repo
+              mountPath: /git
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            timeoutSeconds: 5
+          # Longer startup window than the previous version — the Feature
+          # Server also depends on the s3 registry existing, which requires
+          # the Airflow `feast_apply` DAG to have run at least once. On a
+          # fresh install the pod CrashLoops until that DAG executes.
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 10
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}

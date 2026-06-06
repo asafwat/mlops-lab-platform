@@ -1,0 +1,147 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# kube-prometheus-stack wrapper — values
+# ─────────────────────────────────────────────────────────────────────────────
+# Top-level keys configure THIS wrapper's ESO templates.
+# `kube-prometheus-stack:` → the upstream stack subchart (Prometheus + Grafana).
+#
+# Build deps + (re)deploy:
+#   helm dependency build charts/kube-prometheus-stack
+#   helm upgrade --install kube-prometheus-stack charts/kube-prometheus-stack \
+#     -n monitoring --create-namespace --timeout 10m
+
+# ── Wrapper: ESO config ──────────────────────────────────────────────────────
+externalSecrets:
+  enabled: true
+  secretStoreRef:
+    name: vault-backend-grafana
+    kind: ClusterSecretStore
+  refreshInterval: "1h"
+  vaultPathPrefix: "grafana"
+
+# ── kube-prometheus-stack subchart ───────────────────────────────────────────
+kube-prometheus-stack:
+
+  # Alertmanager: not needed for the monitoring exercise → off (saves a pod + PVC).
+  alertmanager:
+    enabled: false
+
+  # ── Grafana ────────────────────────────────────────────────────────────────
+  grafana:
+    # Admin password (break-glass) comes from Vault via the ESO secret below.
+    # No plaintext password in Git. OIDC is the day-to-day login path.
+    admin:
+      existingSecret: grafana-secrets
+      userKey: admin-user
+      passwordKey: admin-password
+
+    # Inject the OIDC client secret as an env var from the same ESO secret
+    # (Grafana reads GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET).
+    envValueFrom:
+      GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET:
+        secretKeyRef:
+          name: grafana-secrets
+          key: oidc-client-secret
+
+    # Native Grafana OIDC against Keycloak realm mlops-lab.
+    # Split-horizon URLs (same trick as Airflow/MLflow): the browser-facing
+    # auth_url uses the public https host (browser trusts the mkcert CA);
+    # server-to-server token/userinfo calls use the in-cluster http URL
+    # (the Grafana pod does NOT trust the mkcert CA, so https there would fail).
+    grafana.ini:
+      server:
+        root_url: "https://grafana.lab.test"
+      auth.generic_oauth:
+        enabled: true
+        name: Keycloak
+        client_id: grafana
+        scopes: "openid email profile"
+        auth_url: "https://keycloak.lab.test/realms/mlops-lab/protocol/openid-connect/auth"
+        token_url: "http://keycloak.keycloak.svc.cluster.local/realms/mlops-lab/protocol/openid-connect/token"
+        api_url: "http://keycloak.keycloak.svc.cluster.local/realms/mlops-lab/protocol/openid-connect/userinfo"
+        login_attribute_path: preferred_username
+        email_attribute_path: email
+        # Map Keycloak groups → Grafana roles (JMESPath over the `groups` claim).
+        role_attribute_path: "contains(groups[*], 'mlops-admins') && 'Admin' || contains(groups[*], 'mlops-engineers') && 'Editor' || 'Viewer'"
+        role_attribute_strict: false
+        allow_assign_grafana_admin: true
+        allow_sign_up: true
+        use_pkce: true
+
+    # Dashboard + datasource sidecars auto-import labelled ConfigMaps
+    # (grafana_dashboard / grafana_datasource) — how we ship the KServe dashboard.
+    sidecar:
+      dashboards:
+        enabled: true
+        label: grafana_dashboard
+        searchNamespace: ALL
+      datasources:
+        enabled: true
+        label: grafana_datasource
+        searchNamespace: ALL
+
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        memory: 768Mi
+
+    ingress:
+      enabled: true
+      ingressClassName: nginx
+      annotations:
+        cert-manager.io/cluster-issuer: mkcert-ca-issuer
+      hosts:
+        - grafana.lab.test
+      tls:
+        - secretName: grafana-lab-test-tls
+          hosts:
+            - grafana.lab.test
+
+  # ── Prometheus ───────────────────────────────────────────────────────────────
+  prometheus:
+    ingress:
+      enabled: true
+      ingressClassName: nginx
+      annotations:
+        cert-manager.io/cluster-issuer: mkcert-ca-issuer
+      hosts:
+        - prometheus.lab.test
+      tls:
+        - secretName: prometheus-lab-test-tls
+          hosts:
+            - prometheus.lab.test
+    prometheusSpec:
+      # Watch ServiceMonitors/PodMonitors/Rules in ALL namespaces regardless of
+      # labels — without this the operator only picks up its own chart's monitors,
+      # and our KServe ServiceMonitor (in mlops ns) would be ignored.
+      serviceMonitorSelectorNilUsesHelmValues: false
+      podMonitorSelectorNilUsesHelmValues: false
+      ruleSelectorNilUsesHelmValues: false
+      probeSelectorNilUsesHelmValues: false
+      scrapeConfigSelectorNilUsesHelmValues: false
+      retention: 3d
+      resources:
+        requests:
+          cpu: 100m
+          memory: 512Mi
+        limits:
+          memory: 1Gi
+      storageSpec:
+        volumeClaimTemplate:
+          spec:
+            storageClassName: local-path
+            accessModes: ["ReadWriteOnce"]
+            resources:
+              requests:
+                storage: 5Gi
+
+  # node-exporter + kube-state-metrics: kept (light, power the built-in
+  # cluster/node dashboards). Trim node-exporter requests for the laptop.
+  prometheus-node-exporter:
+    resources:
+      requests:
+        cpu: 20m
+        memory: 32Mi
+      limits:
+        memory: 64Mi

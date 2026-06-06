@@ -1,0 +1,6 @@
+dependencies:
+- name: airflow
+  repository: https://airflow.apache.org
+  version: 1.21.0
+digest: sha256:840ccc3845aa4f0728f03b3b8f7bebe67890130a093f25aa88c4374339ad19cf
+generated: "2026-05-23T22:37:58.1542222+03:00"

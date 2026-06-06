@@ -1,0 +1,25 @@
+# KServe controller — model serving platform (InferenceService CRD).
+#
+# RawDeployment mode: uses plain K8s Deployments + HPA + our nginx-ingress,
+# instead of Knative+Istio. Lighter, fits the Kind lab. Trade-off: no
+# scale-to-zero (HPA-based autoscaling only).
+#
+# Depends on cert-manager (already installed) for its admission webhooks.
+#
+# Install (CRDs first, then controller):
+#   helm install kserve-crd oci://ghcr.io/kserve/charts/kserve-crd \
+#     --version v0.15.2 -n kserve --create-namespace
+#   helm install kserve oci://ghcr.io/kserve/charts/kserve \
+#     --version v0.15.2 -n kserve -f bootstrap/kserve-values.yaml --timeout 5m
+
+kserve:
+  controller:
+    deploymentMode: RawDeployment
+    # InferenceService ingress: use our nginx + lab.test instead of the
+    # chart defaults (istio + example.com). domainTemplate drops the namespace
+    # segment → <name>.lab.test (e.g. fraud-detector.lab.test).
+    gateway:
+      domain: lab.test
+      domainTemplate: "{{ .Name }}.{{ .IngressDomain }}"
+      ingressGateway:
+        className: nginx

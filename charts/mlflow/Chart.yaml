@@ -1,0 +1,20 @@
+apiVersion: v2
+name: mlflow
+description: >-
+  Wrapper chart for authenticated MLflow. Bundles the MLflow tracking server
+  (community-charts) + oauth2-proxy (Keycloak OIDC) as subcharts, plus the ESO
+  resources that source oauth2-proxy's secrets from Vault. One deployable unit:
+  "MLflow behind SSO".
+type: application
+version: 0.1.0
+appVersion: "3.7.0"
+
+dependencies:
+  - name: mlflow
+    version: "1.8.1"
+    repository: "https://community-charts.github.io/helm-charts"
+    alias: mlflow
+  - name: oauth2-proxy
+    version: "10.6.0"
+    repository: "https://oauth2-proxy.github.io/manifests"
+    alias: oauth2-proxy

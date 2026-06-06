@@ -1,0 +1,18 @@
+# Local data
+storage/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Helm defaults dump (not for tracking)
+helm-values/mlflow-defaults.yaml
+
+# Local secrets values files — never commit
+*.secrets.values.yaml
+*-secrets.values.yaml
+vault-keys.txt

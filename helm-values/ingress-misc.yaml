@@ -1,0 +1,80 @@
+# Ingresses for MinIO + Vault.
+# Both keep their existing auth (MinIO root user, Vault token) — no SSO.
+# Apply with: kubectl apply -f ingress-misc.yaml
+
+# ── MinIO Console UI (browser) ─────────────────────────────────────────────
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: minio-console
+  namespace: mlops
+  annotations:
+    cert-manager.io/cluster-issuer: mkcert-ca-issuer
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [ minio.lab.test ]
+      secretName: minio-lab-test-tls
+  rules:
+    - host: minio.lab.test
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: minio-console
+                port:
+                  number: 9001
+---
+# ── MinIO S3 API (for mc CLI from host) ────────────────────────────────────
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: minio-api
+  namespace: mlops
+  annotations:
+    cert-manager.io/cluster-issuer: mkcert-ca-issuer
+    # S3 uploads can be large; bump body size
+    nginx.ingress.kubernetes.io/proxy-body-size: "0"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [ minio-api.lab.test ]
+      secretName: minio-api-lab-test-tls
+  rules:
+    - host: minio-api.lab.test
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: minio
+                port:
+                  number: 9000
+---
+# ── Vault UI + API ─────────────────────────────────────────────────────────
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: vault
+  namespace: vault
+  annotations:
+    cert-manager.io/cluster-issuer: mkcert-ca-issuer
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [ vault.lab.test ]
+      secretName: vault-lab-test-tls
+  rules:
+    - host: vault.lab.test
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: vault
+                port:
+                  number: 8200

@@ -1,0 +1,15 @@
+apiVersion: v2
+name: feast
+description: >-
+  Wrapper chart for the Feast Feature Server. Deploys our custom
+  feast-feature-server image (Feast SDK only) with a git-sync sidecar that
+  clones the feature catalog (feature_store.yaml + definitions.py) from the
+  dedicated asafwat/feast-feature-repo Git repo at runtime. Backed by Redis
+  (online store, from charts/redis/), MinIO Parquet (offline store), and a
+  blob registry in MinIO. ESO sources MinIO creds from Vault; the Redis
+  password comes from the redis-auth Secret created by charts/redis/.
+  Registration of feature definitions (`feast apply`) is handled by a
+  dedicated Airflow DAG, not this chart.
+type: application
+version: 0.2.0
+appVersion: "0.50.0"

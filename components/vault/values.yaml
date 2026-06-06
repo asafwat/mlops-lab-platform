@@ -1,0 +1,76 @@
+# HashiCorp Vault — standalone with PostgreSQL storage backend + native ingress.
+#
+# Persists all data (auth methods, policies, roles, secrets) in the shared
+# PostgreSQL instance (dedicated `vault` database + user, created by the
+# postgresql chart's initdb).
+#
+# Comes up SEALED after every restart — manual unseal required (lab; prod uses
+# cloud KMS auto-unseal).
+#
+# Install:
+#   helm install vault hashicorp/vault --namespace vault --create-namespace \
+#     -f components/vault/values.yaml \
+#     -f C:\mlops-lab\vault-secrets.values.yaml --timeout 5m
+#
+# Prereq: the vault_kv_store table must exist in the vault DB (see README).
+
+server:
+  dev:
+    enabled: false
+
+  standalone:
+    enabled: true
+    # {{ .Values.postgresPassword }} comes from the gitignored vault-secrets.values.yaml
+    config: |
+      ui = true
+
+      listener "tcp" {
+        tls_disable = 1
+        address     = "[::]:8200"
+        cluster_address = "[::]:8201"
+      }
+
+      storage "postgresql" {
+        connection_url = "postgres://vault:{{ .Values.postgresPassword }}@postgresql.mlops.svc.cluster.local:5432/vault?sslmode=disable"
+        ha_enabled     = "false"
+        table          = "vault_kv_store"
+      }
+
+  service:
+    enabled: true
+    type: ClusterIP
+
+  dataStorage:
+    enabled: false       # state lives in Postgres, not a PVC
+
+  resources:
+    requests:
+      memory: 128Mi
+      cpu: 100m
+    limits:
+      memory: 256Mi
+      cpu: 500m
+
+  # ── Native ingress (https://vault.lab.test) ────────────────────────────────
+  ingress:
+    enabled: true
+    ingressClassName: nginx
+    annotations:
+      cert-manager.io/cluster-issuer: mkcert-ca-issuer
+    hosts:
+      - host: vault.lab.test
+        paths: []
+    tls:
+      - secretName: vault-lab-test-tls
+        hosts:
+          - vault.lab.test
+
+ui:
+  enabled: true
+  serviceType: ClusterIP
+
+injector:
+  enabled: false
+
+csi:
+  enabled: false

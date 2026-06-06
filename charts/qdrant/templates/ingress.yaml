@@ -1,0 +1,34 @@
+{{- if .Values.ingress.enabled }}
+# Browser-side access to the Qdrant dashboard (https://qdrant.lab.test).
+# The RAG service in `llmops-rag-sample` talks to Qdrant via in-cluster DNS
+# (qdrant.<ns>.svc.cluster.local) — this Ingress is purely for the human-side
+# dashboard at https://qdrant.lab.test/dashboard.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ .Release.Name }}-dashboard
+  labels:
+    app.kubernetes.io/name: qdrant
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  annotations:
+    {{- toYaml .Values.ingress.annotations | nindent 4 }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  tls:
+    - hosts:
+        - {{ .Values.ingress.host }}
+      secretName: {{ .Values.ingress.tls.secretName }}
+  rules:
+    - host: {{ .Values.ingress.host }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                # Qdrant's subchart names its Service after the Helm release
+                # itself (just `qdrant`, NOT `qdrant-qdrant`).
+                name: {{ .Release.Name }}
+                port:
+                  number: 6333
+{{- end }}

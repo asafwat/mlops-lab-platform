@@ -1,0 +1,47 @@
+# CoreDNS override — makes in-cluster pods resolve *.lab.test to the
+# nginx-ingress controller, so pods and browsers use the SAME hostnames
+# (split-horizon DNS). This is what lets OIDC token validation work without
+# per-service URL-split workarounds.
+#
+# Apply:
+#   kubectl apply -f bootstrap/coredns-rewrite.yaml
+#   kubectl rollout restart deployment coredns -n kube-system
+#
+# NOTE: This REPLACES the default CoreDNS Corefile. If your Kind version ships
+# a different default Corefile, diff before applying. The only addition vs the
+# Kind default is the `rewrite stop { ... }` block.
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coredns
+  namespace: kube-system
+data:
+  Corefile: |
+    .:53 {
+        errors
+        health {
+           lameduck 5s
+        }
+        ready
+        rewrite stop {
+          name regex (.*)\.lab\.test ingress-nginx-controller.ingress-nginx.svc.cluster.local
+          answer auto
+        }
+        kubernetes cluster.local in-addr.arpa ip6.arpa {
+           pods insecure
+           fallthrough in-addr.arpa ip6.arpa
+           ttl 30
+        }
+        prometheus :9153
+        forward . /etc/resolv.conf {
+           max_concurrent 1000
+        }
+        cache 30 {
+           disable success cluster.local
+           disable denial cluster.local
+        }
+        loop
+        reload
+        loadbalance
+    }

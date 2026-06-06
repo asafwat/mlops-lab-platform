@@ -1,0 +1,106 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Feast Feature Server wrapper values
+# ─────────────────────────────────────────────────────────────────────────────
+# This chart only deploys the FEATURE SERVER (the HTTP API in front of the
+# online store). Redis itself comes from charts/redis/. The feature CATALOG
+# (feature_store.yaml + definitions.py) lives in a dedicated Git repo and is
+# pulled into the pod at runtime by a git-sync sidecar (see gitSync below).
+#
+# Prereqs before `helm install feast`:
+#   1. exercises/feast-feature-store/generate_data.py uploaded the offline
+#      parquets to s3://feast-offline/ (run this once on the host).
+#   2. The asafwat/feast-feature-repo Git repo exists and has been pushed
+#      with feature_store.yaml + definitions.py (see the README in
+#      exercises/feast-feature-store/feast-feature-repo/).
+#   3. Image built + loaded into kind:
+#        cd exercises/feast-feature-store
+#        docker build -f feast-server/Dockerfile -t feast-feature-server:0.4 .
+#        kind load docker-image feast-feature-server:0.4 --name mlops
+#
+# On first install the Feature Server pod will CrashLoopBackOff until the
+# registry exists in s3 — that's expected. Trigger the Airflow `feast_apply`
+# DAG once and the pod self-recovers on the next restart.
+
+# ── Wrapper: ESO config ──────────────────────────────────────────────────────
+externalSecrets:
+  enabled: true
+  secretStoreRef:
+    name: vault-backend-feast
+    kind: ClusterSecretStore
+  refreshInterval: "1h"
+  vaultPathPrefix: "feast"
+
+# ── Image (built from the exercise) ──────────────────────────────────────────
+image:
+  repository: feast-feature-server
+  tag: "0.7"   # 0.7 = train_with_feast.py uses FeatureService + dumps model.joblib to s3 for KServe
+  pullPolicy: IfNotPresent
+
+replicaCount: 1
+
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 6566
+
+# Feast Feature Server isn't gated by SSO — it's an internal API. nginx-ingress
+# + cert-manager give it HTTPS at feast.lab.test for browser-side curl/testing.
+# Production would NetworkPolicy this to only the predictor/training pods.
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    cert-manager.io/cluster-issuer: mkcert-ca-issuer
+  host: feast.lab.test
+  tls:
+    secretName: feast-lab-test-tls
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 512Mi
+
+# ── gitSync sidecar config ───────────────────────────────────────────────────
+# Sidecar (NOT initContainer) — runs continuously alongside the Feature Server
+# and re-pulls the repo every `period` seconds. Pulls into the shared emptyDir
+# at /git; the link defaults to /git/<linkName>. Main container's workingDir
+# in the Deployment template is /git/<linkName> so `feast serve` finds
+# feature_store.yaml there.
+gitSync:
+  image: registry.k8s.io/git-sync/git-sync:v4.3.0
+  repo: https://github.com/asafwat/feast-feature-repo.git
+  branch: main
+  depth: 1
+  period: 30s
+  linkName: current
+  # Container running gitSync uses a non-root user. v4 image defaults are fine
+  # but we set the UID explicitly to match fsGroup so the cloned files are
+  # owned by user 1000 (which is what the main container runs as).
+  runAsUser: 1000
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      memory: 64Mi
+
+# MinIO config (non-secret — endpoint URL + region). Creds come via ESO.
+minio:
+  endpointUrl: "http://minio.mlops.svc.cluster.local:9000"
+  region: "us-east-1"
+
+# Redis password — pulled from the redis-auth Secret created by charts/redis/.
+# Both releases live in the `feast` namespace so cross-secret access works.
+redis:
+  authSecretName: redis-auth
+  authSecretKey: password
+
+# Cross-namespace RBAC for the Airflow worker SA — required for the
+# feast_apply + feast_feature_pipeline DAGs (KubernetesPodOperator) to spawn
+# task pods in this namespace. Scoped Role, not ClusterRole.
+airflowAccess:
+  enabled: true
+  serviceAccountName: airflow-worker
+  namespace: mlops

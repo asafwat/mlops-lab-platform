@@ -1,0 +1,18 @@
+apiVersion: v2
+name: qdrant
+description: >-
+  Wrapper chart for Qdrant vector database. Used by the llmops-rag-sample
+  exercise to store sentence embeddings of the lab documentation corpus —
+  the retrieval backend for RAG queries against the Qwen LLM.
+
+  Single-node (no clustering) — lab-scale. The official Qdrant Helm chart
+  provides the StatefulSet + storage; this wrapper adds an Ingress for
+  browser-side access to the Qdrant dashboard at `qdrant.lab.test`.
+type: application
+version: 0.1.0
+appVersion: "1.13.0"
+
+dependencies:
+  - name: qdrant
+    version: "1.13.0"
+    repository: "https://qdrant.github.io/qdrant-helm"

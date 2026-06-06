@@ -1,0 +1,80 @@
+# MinIO — standalone, S3-compatible object storage + native ingress.
+#
+# Install:
+#   helm install minio minio/minio --namespace mlops \
+#     -f components/minio/values.yaml --timeout 5m
+
+mode: standalone
+replicas: 1
+
+rootUser: "mlops-admin"
+rootPassword: "mlops-minio-123"
+
+buckets:
+  - name: mlflow-artifacts
+    policy: none
+    purge: false
+  - name: dvc-store
+    policy: none
+    purge: false
+  - name: airflow-logs
+    policy: none
+    purge: false
+  - name: models
+    policy: none
+    purge: false
+  - name: feast-offline
+    policy: none
+    purge: false
+
+persistence:
+  enabled: true
+  size: 10Gi
+  storageClass: local-path
+
+resources:
+  requests:
+    memory: 256Mi
+    cpu: 250m
+  limits:
+    memory: 512Mi
+    cpu: 500m
+
+service:
+  type: ClusterIP
+  port: 9000
+
+consoleService:
+  type: ClusterIP
+  port: 9001
+
+# ── Native ingress — S3 API (https://minio-api.lab.test) ─────────────────────
+ingress:
+  enabled: true
+  ingressClassName: nginx
+  annotations:
+    cert-manager.io/cluster-issuer: mkcert-ca-issuer
+    nginx.ingress.kubernetes.io/proxy-body-size: "0"
+  path: /
+  hosts:
+    - minio-api.lab.test
+  tls:
+    - secretName: minio-api-lab-test-tls
+      hosts:
+        - minio-api.lab.test
+
+# ── Native ingress — Console UI (https://minio.lab.test) ─────────────────────
+consoleIngress:
+  enabled: true
+  ingressClassName: nginx
+  annotations:
+    cert-manager.io/cluster-issuer: mkcert-ca-issuer
+    # Console UI uploads pass through this ingress; default 1MB cap is too small
+    nginx.ingress.kubernetes.io/proxy-body-size: "100m"
+  path: /
+  hosts:
+    - minio.lab.test
+  tls:
+    - secretName: minio-lab-test-tls
+      hosts:
+        - minio.lab.test

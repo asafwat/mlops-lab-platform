@@ -1,0 +1,103 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# MLflow wrapper values
+# ─────────────────────────────────────────────────────────────────────────────
+# Top-level keys configure THIS wrapper's ESO templates.
+# `mlflow:` → community-charts MLflow subchart.
+# `oauth2-proxy:` → oauth2-proxy subchart (the SSO layer in front of MLflow).
+
+# ── Wrapper: ESO config ──────────────────────────────────────────────────────
+externalSecrets:
+  enabled: true
+  secretStoreRef:
+    name: vault-backend-mlflow
+    kind: ClusterSecretStore
+  refreshInterval: "1h"
+  vaultPathPrefix: "mlflow"
+
+# ── MLflow tracking server subchart ──────────────────────────────────────────
+mlflow:
+  backendStore:
+    databaseMigration: true
+    databaseConnectionCheck: true
+    postgres:
+      enabled: true
+      host: "postgresql.mlops.svc.cluster.local"
+      port: 5432
+      database: "mlflow"
+      user: "mlops"
+      password: "mlops-lab-123"
+
+  artifactRoot:
+    proxiedArtifactStorage: true
+    s3:
+      enabled: true
+      bucket: "mlflow-artifacts"
+      awsAccessKeyId: "mlops-admin"
+      awsSecretAccessKey: "mlops-minio-123"
+
+  # Disable gunicorn-opts so MLflow uses uvicorn (security middleware needs it)
+  log:
+    enabled: false
+
+  extraArgs:
+    allowedHosts: "*"
+    corsAllowedOrigins: "*"
+
+  extraEnvVars:
+    MLFLOW_S3_ENDPOINT_URL: "http://minio.mlops.svc.cluster.local:9000"
+    AWS_DEFAULT_REGION: "us-east-1"
+    MLFLOW_S3_IGNORE_TLS: "true"
+
+  service:
+    type: ClusterIP
+    port: 5000
+
+  resources:
+    requests: { memory: 512Mi, cpu: 250m }
+    limits:   { memory: 1Gi,   cpu: 1000m }
+
+# ── oauth2-proxy subchart (SSO in front of MLflow) ───────────────────────────
+oauth2-proxy:
+  config:
+    clientID: "mlflow"
+    existingSecret: oauth2-proxy-mlflow-secrets   # created by ESO template below
+
+  extraArgs:
+    provider: keycloak-oidc
+    oidc-issuer-url: "https://keycloak.lab.test/realms/mlops-lab"
+    login-url: "https://keycloak.lab.test/realms/mlops-lab/protocol/openid-connect/auth"
+    redeem-url: "http://keycloak.keycloak.svc.cluster.local/realms/mlops-lab/protocol/openid-connect/token"
+    profile-url: "http://keycloak.keycloak.svc.cluster.local/realms/mlops-lab/protocol/openid-connect/userinfo"
+    oidc-jwks-url: "http://keycloak.keycloak.svc.cluster.local/realms/mlops-lab/protocol/openid-connect/certs"
+    skip-oidc-discovery: "true"
+    insecure-oidc-allow-unverified-email: "true"
+    email-domain: "*"
+    cookie-secure: "true"
+    upstream: "http://mlflow.mlops.svc.cluster.local:5000"
+    http-address: "0.0.0.0:4180"
+    redirect-url: "https://mlflow.lab.test/oauth2/callback"
+    whitelist-domain: "keycloak.lab.test"
+    scope: "openid email profile"
+
+  service:
+    portNumber: 4180
+
+  ingress:
+    enabled: true
+    className: nginx
+    path: /
+    pathType: Prefix
+    annotations:
+      cert-manager.io/cluster-issuer: mkcert-ca-issuer
+      nginx.ingress.kubernetes.io/proxy-buffer-size: "32k"
+      nginx.ingress.kubernetes.io/proxy-buffers-number: "4"
+    hosts:
+      - mlflow.lab.test
+    tls:
+      - secretName: mlflow-lab-test-tls
+        hosts:
+          - mlflow.lab.test
+
+  resources:
+    requests: { memory: 64Mi, cpu: 50m }
+    limits:   { memory: 128Mi, cpu: 200m }
